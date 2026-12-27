@@ -113,6 +113,13 @@ namespace esphome
             }
 
             // Map spa state to water heater mode.
+            ESP_LOGD(TAG,
+                     "Mode update: rest_mode=%u highrange=%u heat_state=%u current_mode=%d",
+                     spaState->rest_mode,
+                     spaState->highrange,
+                     spaState->heat_state,
+                     this->mode_);
+            
             // rest_mode=254 is undefined (spa not yet initialised); skip update.
             if (spaState->rest_mode != 254)
             {
