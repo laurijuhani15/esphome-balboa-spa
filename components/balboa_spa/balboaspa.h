@@ -57,17 +57,20 @@ namespace esphome
       void set_timescale(bool is_24h);
       void set_filter1_config(uint8_t start_hour, uint8_t start_minute, uint8_t duration_hour, uint8_t duration_minute);
       void set_filter2_config(uint8_t start_hour, uint8_t start_minute, uint8_t duration_hour, uint8_t duration_minute);
-      void set_filter1_start_time(uint8_t hour, uint8_t minute);
-      void set_filter1_duration(uint8_t hour, uint8_t minute);
-      void set_filter2_start_time(uint8_t hour, uint8_t minute);
-      void set_filter2_duration(uint8_t hour, uint8_t minute);
-      void set_filter2_enable(bool enable);
+      bool set_filter1_start_time(uint8_t hour, uint8_t minute);
+      bool set_filter1_duration(uint8_t hour, uint8_t minute);
+      bool set_filter2_start_time(uint8_t hour, uint8_t minute);
+      bool set_filter2_duration(uint8_t hour, uint8_t minute);
+      void disable_filter2();
       void toggle_light();
+      void toggle_light2();
       void toggle_jet1();
+      void toggle_jet2();
+      void toggle_jet3();
+      void toggle_jet4();
+      void toggle_blower();
       void set_highrange(bool high);
       void clear_reminder();
-      void apply_filter_settings();
-      void request_filter_settings();
 
       void set_spa_temp_scale(TEMP_SCALE scale);
       void set_esphome_temp_scale(TEMP_SCALE scale);
@@ -85,12 +88,37 @@ namespace esphome
       void request_filter_settings_update();
       void request_fault_log_update();
 
+      void set_auto_range_switch(bool enabled) { auto_range_switch_ = enabled; }
+      void set_auto_range_split_temperature(float temperature) { auto_range_split_temperature_ = temperature; }
+      
+      void set_auto_apply_filter_settings(bool enabled)
+      {
+          auto_apply_filter_settings_ = enabled;
+      }
+      
+      bool get_auto_apply_filter_settings() const
+      {
+          return auto_apply_filter_settings_;
+      }
+
+      bool set_filter2_enable(bool enabled);
+
+      void apply_filter_settings();
+
     private:
       CircularBuffer<uint8_t, 100> input_queue;
       CircularBuffer<uint8_t, 100> output_queue;
       uint8_t received_byte, loop_index, temp_index;
       uint8_t last_state_crc = 0x00;
       uint8_t send_command = 0x00;
+      // Dedicated queue for mode toggles (0x50 range, 0x51 rest/ready).
+      uint8_t mode_command_queue_[4] = {};
+      uint8_t mode_command_count_ = 0;
+      uint8_t mode_command_in_flight_ = 0x00;
+      bool mode_command_expected_state_ = false;
+      uint8_t mode_command_retries_ = 0;
+      uint32_t mode_command_sent_at_ = 0;
+      void enqueue_mode_command_(uint8_t command);
       uint8_t target_temperature = 0x00;
       uint8_t target_hour = 0x00;
       uint8_t target_minute = 0x00;
@@ -109,6 +137,15 @@ namespace esphome
       uint32_t last_received_time = 0;
       uint8_t send_preference_code = 0;
       uint8_t send_preference_data = 0;
+      bool auto_range_switch_{false};
+      float auto_range_split_temperature_{27.0f};
+      bool auto_range_pending_{false};
+      bool auto_range_target_high_{false};
+      float pending_target_temperature_{0.0f};
+      bool send_pending_temperature_{false};
+      uint8_t auto_range_retry_count_{0};
+      uint32_t auto_range_last_request_{0};
+      bool auto_apply_filter_settings_{true};
 
       TEMP_SCALE spa_temp_scale = TEMP_SCALE::UNDEFINED;
       TEMP_SCALE esphome_temp_scale = TEMP_SCALE::C;
