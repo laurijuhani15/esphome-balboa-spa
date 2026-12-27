@@ -593,6 +593,21 @@ namespace esphome
 
         void BalboaSpa::decodeState()
         {
+            // Validate status packet length before accessing its data.
+            if (input_queue[1] < 26)
+            {
+                ESP_LOGW(TAG, "Ignoring short status packet: length=%u", input_queue[1]);
+                return;
+            }
+
+            // Log raw status values for debugging mode changes.
+            ESP_LOGD(TAG,
+                     "STATUS RAW: length=%u rest_mode=0x%02X heat_flags=0x%02X CRC=0x%02X",
+                     input_queue[1],
+                     input_queue[10],
+                     input_queue[15],
+                     input_queue[input_queue[1]]);
+                
             // 25:Flag Byte 20 - Set Temperature
             float temp_read = 0.0f;
 
