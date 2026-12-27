@@ -625,32 +625,6 @@ namespace esphome
                 return;
             }
 
-            // Log raw status values for debugging mode changes.
-            ESP_LOGD(TAG,
-                     "STATUS RAW: length=%u rest_mode=0x%02X heat_flags=0x%02X CRC=0x%02X",
-                     input_queue[1],
-                     input_queue[10],
-                     input_queue[15],
-                     input_queue[input_queue[1]]);
-            char packet_dump[120] = {0};
-            size_t pos = 0;
-
-            for (size_t i = 0; i < input_queue.size() && pos < sizeof(packet_dump); i++)
-            {
-                int written = snprintf(
-                    packet_dump + pos,
-                    sizeof(packet_dump) - pos,
-                    "%02X ",
-                    input_queue[i]);
-
-                if (written < 0)
-                    break;
-
-                pos += written;
-            }
-
-            ESP_LOGD(TAG, "STATUS PACKET: %s", packet_dump);
-                
             // 25:Flag Byte 20 - Set Temperature
             // Accept the value after packet confirmation; only reject the protocol's 0xFF sentinel.
             float temp_read = 0.0f;
