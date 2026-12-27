@@ -459,6 +459,34 @@ namespace esphome
                 }
                 else if (input_queue[2] == 0xFF && input_queue[4] == 0x13)
                 { // FF AF 13:Status Update - Packet index offset 5
+
+                    static uint32_t status_packet_count = 0;
+                    status_packet_count++;
+
+                    char packet_dump[310] = {0};
+                    size_t pos = 0;
+
+                    for (size_t i = 0; i < input_queue.size() && pos < sizeof(packet_dump); i++)
+                    {
+                        int written = snprintf(
+                            packet_dump + pos,
+                            sizeof(packet_dump) - pos,
+                            "%02X ",
+                            input_queue[i]);
+
+                        if (written < 0)
+                            break;
+
+                        pos += written;
+                    }
+
+                    ESP_LOGI(TAG,
+                             "STATUS CRC OK #%u | CRC=0x%02X | LEN=%u | PACKET: %s",
+                             status_packet_count,
+                             input_queue[input_queue[1]],
+                             input_queue[1],
+                             packet_dump);
+
                     if (last_state_crc != input_queue[input_queue[1]])
                     {
                         decodeState();
