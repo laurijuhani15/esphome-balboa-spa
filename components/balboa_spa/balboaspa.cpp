@@ -459,37 +459,34 @@ namespace esphome
                 }
                 else if (input_queue[2] == 0xFF && input_queue[4] == 0x13)
                 { // FF AF 13:Status Update - Packet index offset 5
+                    // Confirm status values with two consecutive matching packets.
+                    // Clock bytes (8-9) and CRC are excluded because they change normally.
+                    static const uint8_t status_indexes[] = {7, 10, 15, 16, 19, 24, 6, 25};
+                    static uint8_t pending_status_values[sizeof(status_indexes)] = {};
+                    static bool pending_status_valid = false;
+                    bool status_matches_pending = pending_status_valid;
 
-                    static uint32_t status_packet_count = 0;
-                    status_packet_count++;
-
-                    char packet_dump[310] = {0};
-                    size_t pos = 0;
-
-                    for (size_t i = 0; i < input_queue.size() && pos < sizeof(packet_dump); i++)
+                    // decodeState() accesses data through byte 25.
+                    if (input_queue[1] >= 26)
                     {
-                        int written = snprintf(
-                            packet_dump + pos,
-                            sizeof(packet_dump) - pos,
-                            "%02X ",
-                            input_queue[i]);
+                        for (size_t i = 0; i < sizeof(status_indexes); i++)
+                        {
+                            const uint8_t value = input_queue[status_indexes[i]];
+                            if (!pending_status_valid || pending_status_values[i] != value)
+                                status_matches_pending = false;
+                        }
 
-                        if (written < 0)
-                            break;
-
-                        pos += written;
-                    }
-
-                    ESP_LOGI(TAG,
-                             "STATUS CRC OK #%u | CRC=0x%02X | LEN=%u | PACKET: %s",
-                             status_packet_count,
-                             input_queue[input_queue[1]],
-                             input_queue[1],
-                             packet_dump);
-
-                    if (last_state_crc != input_queue[input_queue[1]])
-                    {
-                        decodeState();
+                        if (status_matches_pending)
+                        {
+                            // Bypass last_state_crc: identical packets must be checked too.
+                            decodeState();
+                        }
+                        else
+                        {
+                            for (size_t i = 0; i < sizeof(status_indexes); i++)
+                                pending_status_values[i] = input_queue[status_indexes[i]];
+                            pending_status_valid = true;
+                        }
                     }
                 }
                 else if (input_queue[2] == client_id && input_queue[4] == 0x23)
@@ -655,69 +652,43 @@ namespace esphome
             ESP_LOGD(TAG, "STATUS PACKET: %s", packet_dump);
                 
             // 25:Flag Byte 20 - Set Temperature
+            // Accept the value after packet confirmation; only reject the protocol's 0xFF sentinel.
             float temp_read = 0.0f;
+            if (input_queue[25] != 0xFF)
+            {
+                if (spa_temp_scale == TEMP_SCALE::C)
+                    temp_read = input_queue[25] / 2.0f;
+                else if (spa_temp_scale == TEMP_SCALE::F)
+                    temp_read = convert_f_to_c(input_queue[25]);
 
-            if (spa_temp_scale == TEMP_SCALE::C)
-            {
-                temp_read = input_queue[25] / 2.0f;
-            }
-            else if (spa_temp_scale == TEMP_SCALE::F)
-            {
-                temp_read = convert_f_to_c(input_queue[25]);
-            }
-
-            if (esphome_temp_scale == TEMP_SCALE::C &&
-                temp_read >= ESPHOME_BALBOASPA_MIN_TEMPERATURE_C &&
-                temp_read <= ESPHOME_BALBOASPA_MAX_TEMPERATURE_C)
-            {
-                spaState.target_temp = temp_read;
-                ESP_LOGD(TAG, "Spa/temperature/target: %.2f C", temp_read);
-            }
-            else if (esphome_temp_scale == TEMP_SCALE::F &&
-                     temp_read >= ESPHOME_BALBOASPA_MIN_TEMPERATURE_F &&
-                     temp_read <= ESPHOME_BALBOASPA_MAX_TEMPERATURE_F)
-            {
-                spaState.target_temp = convert_c_to_f(temp_read);
-                ESP_LOGD(TAG, "Spa/temperature/target: %.2f F", temp_read);
+                if (spa_temp_scale != TEMP_SCALE::UNDEFINED)
+                {
+                    if (esphome_temp_scale == TEMP_SCALE::C)
+                        spaState.target_temp = temp_read;
+                    else if (esphome_temp_scale == TEMP_SCALE::F)
+                        spaState.target_temp = convert_c_to_f(temp_read);
+                }
             }
             else
             {
-                ESP_LOGW(TAG, "Spa/temperature/target INVALID %.2f %.2f %d %d",
-                         input_queue[25], temp_read, spaConfig.temperature_scale, esphome_temp_scale);
+                ESP_LOGW(TAG, "Spa/temperature/target INVALID (0xFF)");
             }
 
             // 7:Flag Byte 2 - Actual temperature
+            // The 0xFF value is the protocol's unavailable/invalid marker.
             if (input_queue[7] != 0xFF)
             {
                 if (spa_temp_scale == TEMP_SCALE::C)
-                {
                     temp_read = input_queue[7] / 2.0f;
-                }
                 else if (spa_temp_scale == TEMP_SCALE::F)
-                {
                     temp_read = convert_f_to_c(input_queue[7]);
-                }
 
-                if (temp_read > 80)
+                if (spa_temp_scale != TEMP_SCALE::UNDEFINED)
                 {
-                    // Temp is getting close to boiling. Definitely invalid.
-                    ESP_LOGW(TAG, "Spa/temperature/current INVALID %.2f %.2f %d",
-                             input_queue[7], temp_read, spaConfig.temperature_scale);
-                }
-                else if (esphome_temp_scale == TEMP_SCALE::C)
-                {
-                    spaState.current_temp = temp_read;
-                    ESP_LOGD(TAG, "Spa/temperature/current: %.2f C", temp_read);
-                }
-                else if (esphome_temp_scale == TEMP_SCALE::F)
-                {
-                    spaState.current_temp = convert_c_to_f(temp_read);
-                    ESP_LOGD(TAG, "Spa/temperature/current: %.2f F", temp_read);
-                }
-                else
-                {
-                    ESP_LOGW(TAG, "Spa/temperature/current INVALID %.2f %.2f %d %d",
-                             input_queue[7], temp_read, spaConfig.temperature_scale, esphome_temp_scale);
+                    if (esphome_temp_scale == TEMP_SCALE::C)
+                        spaState.current_temp = temp_read;
+                    else if (esphome_temp_scale == TEMP_SCALE::F)
+                        spaState.current_temp = convert_c_to_f(temp_read);
                 }
             }
 
