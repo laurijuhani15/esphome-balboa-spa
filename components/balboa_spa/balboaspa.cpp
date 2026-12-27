@@ -247,51 +247,126 @@ namespace esphome
             }
         }
 
-        void BalboaSpa::set_filter2_enable(bool enable)
+        bool BalboaSpa::set_filter2_enable(bool enabled)
         {
-            target_filter2_enable = enable;
+            target_filter2_enable = enabled;
 
-            ESP_LOGI(TAG, "Filter 2 %s", enable ? "enabled" : "disabled");
+            if (auto_apply_filter_settings_)
+                send_command = 0x25;
+
+            return true;
         }
 
-        void BalboaSpa::set_filter1_start_time(uint8_t hour, uint8_t minute)
+        bool BalboaSpa::set_filter1_start_time(uint8_t hour, uint8_t minute)
         {
-            if (hour < 24 && minute < 60)
+            if (hour >= 24)
             {
-                target_filter1_start_hour = hour;
-                target_filter1_start_minute = minute;
-                ESP_LOGI(TAG, "Filter 1 start time set to %02d:%02d", hour, minute);
+                ESP_LOGW(TAG, "Filter 1 start hour must be between 0 and 23");
+                return false;
             }
+
+            if (minute >= 60)
+            {
+                ESP_LOGW(TAG, "Filter 1 start minute must be between 0 and 59");
+                return false;
+            }
+
+            target_filter1_start_hour = hour;
+            target_filter1_start_minute = minute;
+
+            if (auto_apply_filter_settings_)
+                send_command = 0x25;
+
+            ESP_LOGI(TAG, "Filter 1 start time set to %02u:%02u", hour, minute);
+
+            return true;
         }
 
-        void BalboaSpa::set_filter1_duration(uint8_t hour, uint8_t minute)
+        bool BalboaSpa::set_filter1_duration(uint8_t hour, uint8_t minute)
         {
-            if (hour < 24 && minute < 60)
+            if (hour >= 24)
             {
-                target_filter1_duration_hour = hour;
-                target_filter1_duration_minute = minute;
-                ESP_LOGI(TAG, "Filter 1 duration set to %02d:%02d", hour, minute);
+                ESP_LOGW(TAG, "Filter 1 duration hour must be between 0 and 23");
+                return false;
             }
+
+            if (minute >= 60)
+            {
+                ESP_LOGW(TAG, "Filter 1 duration minute must be between 0 and 59");
+                return false;
+            }
+
+            if (hour == 0 && minute == 0)
+            {
+                ESP_LOGW(TAG, "Filter 1 duration cannot be 00:00");
+                return false;
+            }
+
+            target_filter1_duration_hour = hour;
+            target_filter1_duration_minute = minute;
+
+            if (auto_apply_filter_settings_)
+                send_command = 0x25; // Filter configuration command
+
+            ESP_LOGI(TAG, "Filter 1 duration set to %02u:%02u", hour, minute);
+
+            return true;
         }
 
-        void BalboaSpa::set_filter2_start_time(uint8_t hour, uint8_t minute)
+        bool BalboaSpa::set_filter2_start_time(uint8_t hour, uint8_t minute)
         {
-            if (hour < 24 && minute < 60)
+            if (hour >= 24)
             {
-                target_filter2_start_hour = hour;
-                target_filter2_start_minute = minute;
-                ESP_LOGI(TAG, "Filter 2 start time set to %02d:%02d", hour, minute);
+                ESP_LOGW(TAG, "Filter 2 start hour must be between 0 and 23");
+                return false;
             }
+
+            if (minute >= 60)
+            {
+                ESP_LOGW(TAG, "Filter 2 start minute must be between 0 and 59");
+                return false;
+            }
+
+            target_filter2_start_hour = hour;
+            target_filter2_start_minute = minute;
+
+            if (auto_apply_filter_settings_)
+                send_command = 0x25;
+
+            ESP_LOGI(TAG, "Filter 2 start time set to %02u:%02u", hour, minute);
+
+            return true;
         }
 
-        void BalboaSpa::set_filter2_duration(uint8_t hour, uint8_t minute)
+        bool BalboaSpa::set_filter2_duration(uint8_t hour, uint8_t minute)
         {
-            if (hour < 24 && minute < 60)
+            if (hour >= 24)
             {
-                target_filter2_duration_hour = hour;
-                target_filter2_duration_minute = minute;
-                ESP_LOGI(TAG, "Filter 2 duration set to %02d:%02d", hour, minute);
+                ESP_LOGW(TAG, "Filter 2 duration hour must be between 0 and 23");
+                return false;
             }
+
+            if (minute >= 60)
+            {
+                ESP_LOGW(TAG, "Filter 2 duration minute must be between 0 and 59");
+                return false;
+            }
+
+            if (hour == 0 && minute == 0)
+            {
+                ESP_LOGW(TAG, "Filter 2 duration cannot be 00:00");
+                return false;
+            }
+
+            target_filter2_duration_hour = hour;
+            target_filter2_duration_minute = minute;
+
+            if (auto_apply_filter_settings_)
+                send_command = 0x25; // Filter configuration command
+
+            ESP_LOGI(TAG, "Filter 2 duration set to %02u:%02u", hour, minute);
+
+            return true;
         }
 
         void BalboaSpa::toggle_light()
