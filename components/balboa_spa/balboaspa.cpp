@@ -17,11 +17,50 @@ namespace esphome
             input_queue.clear();
             output_queue.clear();
             filtersettings_update_timer = 0;
+            mode_command_count_ = 0;
+            mode_command_in_flight_ = 0x00;
+            mode_command_retries_ = 0;
         }
 
         void BalboaSpa::update()
         {
             uint32_t now = millis();
+
+            // Retry an unconfirmed mode toggle after 2 seconds. Limit retries so
+            // a missing status update cannot block all future commands forever.
+            if (mode_command_in_flight_ != 0x00 && now - mode_command_sent_at_ >= 2000)
+            {
+                const bool expected_state_reached = (mode_command_in_flight_ == 0x50)
+                    ? (static_cast<bool>(spaState.highrange) == mode_command_expected_state_)
+                    : (static_cast<bool>(spaState.rest_mode == 1) == mode_command_expected_state_);
+
+                // A status update may arrive just after the timeout. Do not resend
+                // a toggle if the requested state has already been reached.
+                if (expected_state_reached)
+                {
+                    ESP_LOGD(TAG, "Mode command 0x%02X confirmed before retry", mode_command_in_flight_);
+                    mode_command_in_flight_ = 0x00;
+                    mode_command_retries_ = 0;
+                }
+                else if (mode_command_retries_ < 2)
+                {
+                    uint8_t command = mode_command_in_flight_;
+                    mode_command_in_flight_ = 0x00;
+                    for (uint8_t i = mode_command_count_; i > 0; i--)
+                        mode_command_queue_[i] = mode_command_queue_[i - 1];
+                    mode_command_queue_[0] = command;
+                    mode_command_count_++;
+                    mode_command_retries_++;
+                    ESP_LOGW(TAG, "Mode command 0x%02X not confirmed; retry %u/2", command, mode_command_retries_);
+                }
+                else
+                {
+                    ESP_LOGE(TAG, "Mode command 0x%02X was not confirmed after retries; continuing", mode_command_in_flight_);
+                    mode_command_in_flight_ = 0x00;
+                    mode_command_retries_ = 0;
+                }
+            }
+
             if (last_received_time + 10000 < now)
             {
                 ESP_LOGW(TAG, "No new message since %d Seconds! Mark as dead!", (now - last_received_time) / 1000);
@@ -103,13 +142,33 @@ namespace esphome
             send_command = 0xff;
         }
 
+        void BalboaSpa::enqueue_mode_command_(uint8_t command)
+        {
+            // Avoid adding the same toggle more than once while it is queued/in flight.
+            if (mode_command_in_flight_ == command)
+                return;
+            for (uint8_t i = 0; i < mode_command_count_; i++)
+            {
+                if (mode_command_queue_[i] == command)
+                    return;
+            }
+
+            // Keep one slot free so an unconfirmed in-flight command can be retried.
+            if (mode_command_count_ >= sizeof(mode_command_queue_) - 1)
+            {
+                ESP_LOGW(TAG, "Mode command queue full; dropping 0x%02X", command);
+                return;
+            }
+
+            mode_command_queue_[mode_command_count_++] = command;
+            ESP_LOGD(TAG, "Queued mode command 0x%02X (queue=%u)", command, mode_command_count_);
+        }
+
         void BalboaSpa::set_highrange(bool high)
         {
             ESP_LOGD(TAG, "highrange=%d to %d requested", spaState.highrange, high);
             if (high != spaState.highrange)
-            {
-                send_command = 0x50;
-            }
+                enqueue_mode_command_(0x50);
         }
 
         bool BalboaSpa::get_restmode()
@@ -119,8 +178,8 @@ namespace esphome
 
         void BalboaSpa::toggle_heat()
         {
-            ESP_LOGD("balboa_spa", "Send 0x51 to toggle heat/rest");
-            send_command = 0x51;
+            ESP_LOGD("balboa_spa", "Queue 0x51 to toggle heat/rest");
+            enqueue_mode_command_(0x51);
         }
 
         void BalboaSpa::request_config_update()
@@ -341,7 +400,35 @@ namespace esphome
                 else if (input_queue[2] == client_id && input_queue[4] == 0x06)
                 { // we have an ID, do clever stuff
                     // client_id BF 06:Ready to Send
-                    if (send_command == 0x21)
+                    // Mode commands are sent one at a time and the next one waits
+                    // until a confirmed status packet reports the expected state.
+                    bool mode_command_sent = false;
+                    if (mode_command_count_ > 0 && mode_command_in_flight_ == 0x00)
+                    {
+                        uint8_t command = mode_command_queue_[0];
+                        for (uint8_t i = 1; i < mode_command_count_; i++)
+                            mode_command_queue_[i - 1] = mode_command_queue_[i];
+                        mode_command_count_--;
+
+                        mode_command_in_flight_ = command;
+                        // Preserve the original target state across retries.
+                        if (mode_command_retries_ == 0)
+                        {
+                            mode_command_expected_state_ = (command == 0x50)
+                                ? !static_cast<bool>(spaState.highrange)
+                                : !static_cast<bool>(spaState.rest_mode == 1);
+                        }
+                        mode_command_sent_at_ = millis();
+
+                        output_queue.push(client_id);
+                        output_queue.push(0xBF);
+                        output_queue.push(0x11);
+                        output_queue.push(command);
+                        output_queue.push(0x00);
+                        mode_command_sent = true;
+                        ESP_LOGD(TAG, "Sent mode command 0x%02X; waiting for status confirmation", command);
+                    }
+                    else if (send_command == 0x21)
                     {
                         output_queue.push(client_id);
                         output_queue.push(0xBF);
@@ -441,7 +528,8 @@ namespace esphome
                     }
 
                     rs485_send();
-                    send_command = 0x00;
+                    if (!mode_command_sent)
+                        send_command = 0x00;
                 }
                 else if (input_queue[2] == client_id && input_queue[4] == 0x2E)
                 {
@@ -725,6 +813,23 @@ namespace esphome
             {
                 ESP_LOGD(TAG, "Spa/reminder/state: 0x%02X", reminder_value);
                 spaState.reminder = reminder_value;
+            }
+
+            // Release the next queued mode command only after the confirmed
+            // status packet reflects the state change caused by the in-flight command.
+            if (mode_command_in_flight_ == 0x50 &&
+                static_cast<bool>(spaState.highrange) == mode_command_expected_state_)
+            {
+                ESP_LOGD(TAG, "Mode command 0x50 confirmed by status packet");
+                mode_command_in_flight_ = 0x00;
+                mode_command_retries_ = 0;
+            }
+            else if (mode_command_in_flight_ == 0x51 &&
+                     static_cast<bool>(spaState.rest_mode == 1) == mode_command_expected_state_)
+            {
+                ESP_LOGD(TAG, "Mode command 0x51 confirmed by status packet");
+                mode_command_in_flight_ = 0x00;
+                mode_command_retries_ = 0;
             }
 
             // TODO: callback on newState
