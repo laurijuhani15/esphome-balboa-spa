@@ -85,6 +85,7 @@ namespace esphome
       bool get_restmode();
       void toggle_heat();
       void request_config_update();
+      void request_filter_settings();
       void request_filter_settings_update();
       void request_fault_log_update();
 
