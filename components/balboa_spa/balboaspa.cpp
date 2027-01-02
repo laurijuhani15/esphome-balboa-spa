@@ -575,12 +575,8 @@ namespace esphome
                     {
                         // Filter configuration command
 
-                        // Filter 2 uses fixed values.
-                        target_filter2_start_hour = 0;
-                        target_filter2_start_minute = 0;
-                        target_filter2_duration_hour = 24;
-                        target_filter2_duration_minute = 0;
-                
+                        // Preserve the configured Filter 2 values.
+
                         output_queue.push(client_id);
                         output_queue.push(0xBF);
                         output_queue.push(0x23);
@@ -923,6 +919,19 @@ namespace esphome
             spaFilterSettings.filter2_minute = input_queue[10];
             spaFilterSettings.filter2_duration_hour = input_queue[11];
             spaFilterSettings.filter2_duration_minute = input_queue[12];
+
+            // Keep the outgoing configuration in sync with the values read from the spa.
+            // Otherwise changing only Filter 1 start time can send zeroes for its duration
+            // (and overwrite the existing Filter 2 configuration).
+            target_filter1_start_hour = spaFilterSettings.filter1_hour;
+            target_filter1_start_minute = spaFilterSettings.filter1_minute;
+            target_filter1_duration_hour = spaFilterSettings.filter1_duration_hour;
+            target_filter1_duration_minute = spaFilterSettings.filter1_duration_minute;
+            target_filter2_enable = spaFilterSettings.filter2_enable;
+            target_filter2_start_hour = spaFilterSettings.filter2_hour;
+            target_filter2_start_minute = spaFilterSettings.filter2_minute;
+            target_filter2_duration_hour = spaFilterSettings.filter2_duration_hour;
+            target_filter2_duration_minute = spaFilterSettings.filter2_duration_minute;
 
             // Filter 1 time conversion
             static PROGMEM const char *format_string = R"({"start":"%.2i:%.2i","duration":"%.2i:%.2i"} )";
